@@ -20,7 +20,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ChequeWorkbench.Avalonia;
 
-using var finished = new CancellationTokenSource(TimeSpan.FromSeconds(OperatingSystem.IsLinux() ? 90 : 25));
+using var finished = new CancellationTokenSource(TimeSpan.FromSeconds(25));
 AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
 var folder = Directory.CreateTempSubdirectory("ChequeUI-");
 try
@@ -36,6 +36,7 @@ try
         {
             await VerifyForm(folder.FullName);
             await VerifyPreview(folder.FullName);
+            await VerifyTemplateReads(folder.FullName);
             await VerifyTemplateDeletion(Path.Combine(folder.FullName, "template-deletion"));
             await VerifyRecordPagination(Path.Combine(folder.FullName, "record-pagination"));
             VerifyScanAlignment();
@@ -55,6 +56,36 @@ finally
 {
     Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     folder.Delete(recursive: true);
+}
+
+static async Task VerifyTemplateReads(string folder)
+{
+    var file = Path.Combine(folder, "同名版型.lrf");
+    var original = Path.Combine(AppContext.BaseDirectory, "template-example.lrf");
+    File.Copy(original, file);
+    var first = await ReportClient.Inputs(file);
+    var copies = await Task.WhenAll(ReportClient.Inputs(file), ReportClient.Inputs(file));
+    if (!copies.All(fields => fields.SequenceEqual(first)))
+        throw new InvalidOperationException("Concurrent template reads returned different fields.");
+    copies[0][0] = new ReportField("test", "測試", FieldKind.Text);
+    if (!Enumerable.SequenceEqual(first, await ReportClient.Inputs(file)))
+        throw new InvalidOperationException("A caller changed the cached fields.");
+
+    var modified = File.GetLastWriteTimeUtc(file);
+    await ReportClient.Run("copy", "", destination: file);
+    File.SetLastWriteTimeUtc(file, modified);
+    var builtIn = await ReportClient.Inputs("");
+    if (first.SequenceEqual(builtIn) || !Enumerable.SequenceEqual(builtIn, await ReportClient.Inputs(file)))
+        throw new InvalidOperationException("The replacement template must be read again.");
+
+    File.Delete(file);
+    try { await ReportClient.Inputs(file); }
+    catch (InvalidOperationException error) when (error.Message.Contains("找不到這個銀行版型"))
+    {
+        File.Copy(original, file);
+        if (Enumerable.SequenceEqual(first, await ReportClient.Inputs(file))) return;
+    }
+    throw new InvalidOperationException("Missing template or recovery returned stale fields.");
 }
 
 static async Task VerifyPreview(string folder)
@@ -83,6 +114,26 @@ static async Task VerifyPreview(string folder)
     string? printedTo = null;
     PrintSettings? submittedSettings = null;
     var a4 = page with { PaperCode = 9, Width = 595, Height = 842, Width10 = 2100, Height10 = 2970 };
+    var unavailable = new PrintPreviewWindow("合作金庫", page, bitmap,
+        new PrinterCatalog([defaultPrinter, otherPrinter], defaultPrinter), defaultPrinter,
+        (_, _, _) => throw new InvalidOperationException("Unexpected print"),
+        name => name == otherPrinter
+            ? Task.FromException<PrinterOptions>(new TimeoutException("讀取印表機逾時。"))
+            : Task.FromResult(new PrinterOptions([], [])));
+    unavailable.Show();
+    await Task.Delay(50);
+    var directOnFailure = Named<CheckBox>(unavailable, "直接列印");
+    directOnFailure.IsChecked = true;
+    Named<ComboBox>(unavailable, "印表機").SelectedItem = otherPrinter;
+    await Task.Delay(50);
+    if (directOnFailure.IsChecked == true || directOnFailure.IsEnabled)
+        throw new InvalidOperationException("Direct printing must be disabled when printer options fail to load.");
+    Named<ComboBox>(unavailable, "印表機").SelectedItem = defaultPrinter;
+    await Task.Delay(50);
+    Require(unavailable, directOnFailure.IsEnabled && directOnFailure.IsChecked == false
+        && !Controls<TextBlock>(unavailable).Any(text => text.Text?.Contains("無法讀取印表機的紙張設定") == true));
+    unavailable.Close();
+
     var window = new PrintPreviewWindow("合作金庫", a4, bitmap,
         new PrinterCatalog([defaultPrinter, otherPrinter], defaultPrinter), defaultPrinter, (_, printer, settings) =>
     {
@@ -644,41 +695,28 @@ static async Task VerifyHelpAndUpdate(WorkbenchWindow window)
 
     const string digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     var body = "## 調整項目\n" + string.Join('\n', Enumerable.Repeat("- 保留原有版型", 32));
-    var assetNames = new Dictionary<AppUpdate.Distribution, string>
-    {
-        [AppUpdate.Distribution.Windows] = "checkbook.exe",
-        [AppUpdate.Distribution.UbuntuPortable] = "ChequeWorkbench-Avalonia-ubuntu-x64.tar.gz",
-        [AppUpdate.Distribution.UbuntuDeb] = "chequeworkbench_99.2.0_amd64.deb"
-    };
-    var assets = assetNames.Values.Select(name => new { name, size = 3, digest }).ToList();
-    assets.Insert(0, new { name = "chequeworkbench_99.1.0_amd64.deb", size = 3, digest });
+    const string windowsName = "checkbook.exe";
+    var assets = new[] { windowsName, "chequeworkbench_99.2.0_amd64.deb" }
+        .Select(name => new { name, size = 3, digest }).ToList();
     const string previousWindows = "Checkbook-Avalonia-win-x64.exe";
     const string legacyWindows = "ChequeWorkbench-Avalonia-win-x64.exe";
     assets.Insert(0, new { name = previousWindows, size = 3, digest });
     assets.Insert(0, new { name = legacyWindows, size = 3, digest });
     var json = JsonSerializer.Serialize(new { tag_name = "v99.2.0", body, assets });
-    foreach (var (distribution, name) in assetNames)
-    {
-        var selected = AppUpdate.ReadRelease(json, distribution);
-        Require(window, selected?.Asset == name && selected.PackageVersion == "99.2.0");
-    }
-    var windows = AppUpdate.Distribution.Windows;
-    var windowsName = assetNames[windows];
+    var ubuntuOnly = JsonSerializer.Serialize(new { tag_name = "v99.2.0", assets = assets.Where(asset => !asset.name.EndsWith(".exe")) });
+    Require(window, AppUpdate.ReadRelease(ubuntuOnly) is null);
+    Require(window, AppUpdate.ReadRelease(json)?.Asset == windowsName);
     var previousRelease = json.Replace(windowsName, "unused.exe");
-    Require(window, AppUpdate.ReadRelease(previousRelease, windows)?.Asset == previousWindows);
-    Require(window, AppUpdate.ReadRelease(previousRelease.Replace(previousWindows, "unused.exe"), windows)?.Asset == legacyWindows);
+    Require(window, AppUpdate.ReadRelease(previousRelease)?.Asset == previousWindows);
+    Require(window, AppUpdate.ReadRelease(previousRelease.Replace(previousWindows, "unused.exe"))?.Asset == legacyWindows);
     Require(window, AppUpdate.IsWindowsUpdateTarget(windowsName)
         && AppUpdate.IsWindowsUpdateTarget(previousWindows)
         && AppUpdate.IsWindowsUpdateTarget(legacyWindows.ToUpperInvariant())
         && !AppUpdate.IsWindowsUpdateTarget("unused.exe"));
-    var deb = AppUpdate.Distribution.UbuntuDeb;
-    var debName = assetNames[deb];
-    Require(window, AppUpdate.ReadRelease(json.Replace(debName, "chequeworkbench_99.2.0_arm64.deb"), deb) is null);
-    Require(window, AppUpdate.ReadRelease(json.Replace(digest, "invalid"), deb) is null);
-    var release = AppUpdate.ReadRelease(json, deb);
-    var empty = AppUpdate.ReadRelease(JsonSerializer.Serialize(new { tag_name = "v99.2.0", assets }),
-        AppUpdate.Distribution.UbuntuPortable);
-    Require(window, release?.Notes == body && release.CanInstall && empty is { CanInstall: false, Notes: "" });
+    Require(window, AppUpdate.ReadRelease(json.Replace(digest, "invalid")) is null);
+    var release = AppUpdate.ReadRelease(json);
+    var empty = AppUpdate.ReadRelease(JsonSerializer.Serialize(new { tag_name = "v99.2.0", assets }));
+    Require(window, release?.Notes == body && empty is { Notes: "" });
     foreach (var (update, expected) in new[] { (release!, "• 保留原有版型"), (empty!, "這個版本沒有提供更新說明。") })
     {
         var result = window.ConfirmUpdate(update);
@@ -690,12 +728,10 @@ static async Task VerifyHelpAndUpdate(WorkbenchWindow window)
             && notes.Bounds.Height <= 224);
         if (update.Notes.Length > 0)
             Require(prompt, notes.Extent.Height > notes.Viewport.Height);
-        Require(prompt, update.CanInstall
-            ? Controls<Button>(prompt).Any(button => AutomationProperties.GetName(button) == "下載並安裝")
-                && HasText(prompt, "要下載並安裝 v99.2.0 嗎？安裝時請依 Ubuntu 的提示授權。")
-                && Controls<HyperlinkButton>(prompt).Any(link => link.NavigateUri?.AbsoluteUri
-                    == "https://github.com/eric2100/checkbook/releases/tag/v99.2.0")
-            : Controls<Button>(prompt).Any(button => AutomationProperties.GetName(button) == "開啟下載頁面"));
+        Require(prompt, Controls<Button>(prompt).Any(button => AutomationProperties.GetName(button) == "下載並安裝")
+            && HasText(prompt, "要下載並安裝 v99.2.0 嗎？")
+            && Controls<HyperlinkButton>(prompt).Any(link => link.NavigateUri?.AbsoluteUri
+                == "https://github.com/eric2100/checkbook/releases/tag/v99.2.0"));
         Press(prompt, Key.Escape);
         Require(window, !await result);
     }
@@ -838,9 +874,9 @@ static void Click(Window window, string label) =>
 
 static async Task Ready(Window window)
 {
-    var attempts = OperatingSystem.IsLinux() ? 600 : 200;
-    for (var attempt = 0; attempt < attempts && !Action(window, "管理版型").IsEffectivelyEnabled; attempt++)
+    for (var attempt = 0; attempt < 200 && !Action(window, "管理版型").IsEffectivelyEnabled; attempt++)
         await Task.Delay(20);
+    window.UpdateLayout();
 }
 
 static void Require(Window window, bool condition)

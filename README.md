@@ -2,9 +2,9 @@
 
 繁體中文 · [English](README.en.md)
 
-用「印支票」（Checkbook）在 Windows 或 Ubuntu 填寫支票與存根。選好銀行版型後，程式會顯示該版型需要的欄位，並把新臺幣金額轉成中文大寫。可先預覽再列印，儲存的紀錄會留在這台電腦。
+用「印支票」（Checkbook）在 Windows 填寫支票與存根。選好銀行版型後，程式會顯示該版型需要的欄位，並把新臺幣金額轉成中文大寫。可先預覽再列印，儲存的紀錄會留在這台電腦。
 
-[下載 Windows x64 或 Ubuntu x64 最新版](https://github.com/eric2100/checkbook/releases/latest)
+[下載 Windows x64 最新版](https://github.com/eric2100/checkbook/releases/latest)
 
 [C# Avalonia 版](Avalonia/README.md)可繼續使用舊紀錄和 LazReport 版型。從 v1.3.2 起，資料預設放在執行檔旁的 `data` 資料夾。下面是 Lazarus 版的操作與建置方式。
 

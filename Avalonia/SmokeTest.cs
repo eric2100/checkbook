@@ -56,7 +56,7 @@ internal static class SmokeTest
             }
 
             const string digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-            var asset = AppUpdate.AssetFor(AppUpdate.Platform, "99.2.0");
+            const string asset = "checkbook.exe";
             var json = $$"""{"tag_name":"v99.2.0","assets":[{"name":"{{asset}}","size":3,"digest":"{{digest}}"}]}""";
             Require(AppUpdate.ReadRelease(json)?.Tag == "v99.2.0"
                 && AppUpdate.ReadRelease(json.Replace("v99.2.0", "v1.0.0")) is null

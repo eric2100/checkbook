@@ -134,8 +134,7 @@ internal sealed partial class WorkbenchWindow
         helpMenu.Items.Add(MenuAction("檢查更新", "Ctrl+Shift+U", 'U', () => CheckUpdate(true)));
         helpMenu.Items.Add(MenuAction($"關於{App.DisplayName}", "Alt+A", 'A', async () =>
         {
-            var platform = OperatingSystem.IsLinux() ? "Ubuntu x64" : "Windows x64";
-            await Ask($"關於{App.DisplayName}", $"{App.EnglishName} · v{AppUpdate.Version}\n{platform}", "關閉",
+            await Ask($"關於{App.DisplayName}", $"{App.EnglishName} · v{AppUpdate.Version}\nWindows x64", "關閉",
                 details: DialogLink("GitHub 專案", App.RepositoryUrl));
         }));
         var help = FlyoutCommand("說明", "Alt+H", 'H', helpMenu);

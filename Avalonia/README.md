@@ -1,12 +1,12 @@
 # 印支票（Checkbook）｜Avalonia 版
 
-適用於 Windows 10／11 x64 及 Ubuntu 24.04 LTS x64 桌面。可填寫支票和存根、轉換中文大寫金額，並搜尋已存的紀錄。發布檔包含 LazReport 和 .NET。
+適用於 Windows 10／11 x64。可填寫支票和存根、轉換中文大寫金額，並搜尋已存的紀錄。發布檔包含 LazReport 和 .NET。
 
 主視窗標題列顯示目前版本。Windows 的主畫面、預覽和版型設計器會依所在螢幕的顯示縮放比例調整。套印依紙張與印表機設定輸出。
 
 ## 使用
 
-1. Windows 開啟 `checkbook.exe`。Ubuntu 版請依下方步驟安裝或解壓縮。
+1. Windows 開啟 `checkbook.exe`。
 2. 選擇銀行版型，填好支票和存根，再按「儲存紀錄」。新增支票時會自動帶入存根抬頭，可另外修改。中文金額可以直接改，也可以按「重算中文金額」，依目前的數字金額重新轉換。
 3. 可用抬頭、日期、備註、銀行版型或自訂欄位搜尋。每頁顯示 20 筆。雙擊紀錄可開啟，也可選取紀錄後按「刪除紀錄」並確認。
 4. 按「預覽與列印」核對紙張和套印內容。上方會顯示目前選用的印表機，程式啟動時會先帶入系統預設印表機。可用下拉選單切換，再按「列印」開啟系統列印視窗。也可從主畫面按「直接列印」。先用與列印預覽相同尺寸的白紙原尺寸試印，再疊到票紙上核對位置。
@@ -33,42 +33,9 @@
 
 窄視窗可在「填寫支票」和「支票紀錄」之間切換。載入紀錄後會回到填寫畫面。
 
-## Ubuntu 24.04 LTS x64
-
-### 安裝包
-
-從 GitHub Releases 下載 `chequeworkbench_<版本>_amd64.deb`，可用 Ubuntu 的套件安裝程式開啟，或在下載目錄執行（以下以 1.3.7 為例）：
-
-```bash
-sudo apt install ./chequeworkbench_1.3.7_amd64.deb
-```
-
-安裝後可從應用程式選單開啟「印支票」，也可在終端機執行 `chequeworkbench`。預設把紀錄與版型放在 `~/.local/share/ChequeWorkbench`。如果有設定 `XDG_DATA_HOME`，則使用該目錄下的 `ChequeWorkbench`。要沿用 Windows 或免安裝版的資料，可先關閉程式，再把舊 `data` 資料夾裡的檔案和子資料夾複製到這個位置。重新安裝或移除套件時，個人資料留在原處。
-
-從 1.3.4 起，`.deb` 安裝版可在「說明 → 檢查更新」閱讀更新說明，按「下載並安裝」後會在主視窗底部顯示下載百分比。下載完成會驗證檔案，再由 Ubuntu 跳出管理員授權視窗。安裝完成後程式會重新開啟，沿用原有銀行版型和支票紀錄。
-
-使用 1.3.3 的 `.deb` 安裝版時，請先關閉程式，再手動安裝一次 1.3.4 或更新的 `.deb`，之後就能在程式內更新。若系統沒有顯示授權視窗，也可從 GitHub 下載新版並用上述指令安裝。
-
-### 免安裝版
-
-下載 `ChequeWorkbench-Avalonia-ubuntu-x64.tar.gz`，解壓縮到自己的資料夾。第一次使用時可在終端機執行：
-
-```bash
-sudo apt install libx11-6 libice6 libsm6 libfontconfig1 libgtk2.0-0t64 libcups2t64 libsqlite3-0 fonts-noto-cjk fonts-noto-core
-tar -xzf ChequeWorkbench-Avalonia-ubuntu-x64.tar.gz
-cd ChequeWorkbench-Avalonia-ubuntu-x64
-./ChequeWorkbench-Avalonia-ubuntu-x64
-```
-
-免安裝版將資料放在執行檔旁的 `data`。若要沿用 Windows 版的資料與版型，先關閉程式，再把 `data` 整個複製到 Ubuntu 執行檔所在的資料夾。
-
-免安裝版會顯示更新說明和 GitHub 下載頁面。要更新時，先關閉程式，再換上解壓縮後的新版程式。
-
-Ubuntu 透過 CUPS 使用系統印表機。請先從 Ubuntu 的「設定 → 印表機」新增印表機。
-
 ## 舊資料與更新
 
-Windows 和 Ubuntu 免安裝版把 `cheques.sqlite3`、`cheque.lrf` 和 `templates` 放在執行檔旁的 `data` 資料夾。Windows 首次啟動若還沒有 `data`，會從舊位置 `%LOCALAPPDATA%\ChequeWorkbench` 複製既有資料。已有 `data` 時，直接使用裡面的檔案。搬移程式或備份時，先關閉程式，再把程式資料夾和 `data` 一起複製。
+Windows 版把 `cheques.sqlite3`、`cheque.lrf` 和 `templates` 放在執行檔旁的 `data` 資料夾。Windows 首次啟動若還沒有 `data`，會從舊位置 `%LOCALAPPDATA%\ChequeWorkbench` 複製既有資料。已有 `data` 時，直接使用裡面的檔案。搬移程式或備份時，先關閉程式，再把程式資料夾和 `data` 一起複製。
 
 若要用獨立資料測試，可傳入 `--data-directory "C:\路徑\測試資料"`。
 
@@ -106,20 +73,6 @@ powershell -ExecutionPolicy Bypass -File .\Build.ps1
 以 `-LazarusDir` 指定自訂 Lazarus 安裝目錄。Windows 執行檔 `checkbook.exe` 與授權檔預設輸出到 `bin\publish`，也可用 `-OutputDirectory` 指定新版的獨立目錄。
 
 發布 Windows 版到 GitHub 時，主要下載檔是 `checkbook.exe`。請將同一個執行檔另外上傳為 `Checkbook-Avalonia-win-x64.exe` 和 `ChequeWorkbench-Avalonia-win-x64.exe`，供 v1.3.15 和較早版本從程式內下載更新。舊版更新後會沿用原本的執行檔路徑。
-
-在 Ubuntu 24.04 上使用 .NET 11 SDK、Free Pascal 3.2.2、GTK 2 和已建置 `lazbuild` 的 Lazarus 4.8 原始碼。需安裝 `libgtk2.0-dev`、`libcups2-dev` 及 `libsqlite3-dev`。從專案根目錄執行：
-
-```bash
-LAZARUS_DIR=/path/to/lazarus bash Avalonia/build-ubuntu.sh
-```
-
-Ubuntu 壓縮檔預設輸出到 `Avalonia/bin/publish-ubuntu`。
-
-也可用已建好的 Ubuntu 壓縮檔產生 `.deb`。先安裝 `python3-pil`，再從專案根目錄執行：
-
-```bash
-bash Avalonia/build-deb.sh Avalonia/bin/publish-ubuntu/ChequeWorkbench-Avalonia-ubuntu-x64.tar.gz 1.3.7
-```
 
 先以原版 `--smoke-test <舊版測試輸出目錄>` 產生 SQLite 和 .lrf 測試資料，再執行 Avalonia 版 `--smoke-test <新版測試輸出目錄> <舊版測試輸出目錄>`。結果寫入新版目錄的 `result.txt`。裝有 Microsoft Print to PDF 時也會產出 PDF。
 

@@ -2,9 +2,9 @@
 
 [繁體中文](README.md) · English
 
-Checkbook (印支票) prints cheques and stubs on Windows and Ubuntu. Select a bank template to see its fields, preview the layout, and print. The app stores cheque records locally in SQLite and uses LazReport for layout editing and printing.
+Checkbook (印支票) prints cheques and stubs on Windows. Select a bank template to see its fields, preview the layout, and print. The app stores cheque records locally in SQLite and uses LazReport for layout editing and printing.
 
-[Download the latest Windows x64 or Ubuntu x64 release](https://github.com/eric2100/checkbook/releases/latest)
+[Download the latest Windows x64 release](https://github.com/eric2100/checkbook/releases/latest)
 
 The [C# Avalonia edition](Avalonia/README.md) can open existing SQLite records and LazReport templates. Starting with v1.3.2, it stores its data in the `data` folder beside the executable by default. The instructions below apply to the Lazarus edition.
 

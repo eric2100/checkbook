@@ -322,7 +322,7 @@ internal sealed class PrintPreviewWindow : Window
     {
         KeyboardShortcuts.SetHint(printer, "Alt+I", SelectedPrinter, 'I');
         print.IsEnabled = canPrint && !printing && !loadingOptions;
-        direct.IsEnabled = !printing && !loadingOptions && SelectedPrinter is not null;
+        direct.IsEnabled = !printing && optionsAvailable;
         save.IsEnabled = !printing && optionsAvailable;
         if (SelectedPrinter is null) direct.IsChecked = false;
         SetPrintHint();
@@ -403,6 +403,8 @@ internal sealed class PrintPreviewWindow : Window
             color.SelectedIndex = settings?.Color switch { "mono" => 1, "color" => 2, _ => 0 };
         }
         SetPrinterTip();
+        feedback.Text = "";
+        feedback.Classes.Set("error", false);
         var status = name is null ? "請先選擇印表機。" : "正在讀取印表機的紙張設定…";
         SetChoices(media, [], status);
         SetChoices(tray, [], status);
@@ -435,6 +437,9 @@ internal sealed class PrintPreviewWindow : Window
         {
             if (request != optionsRequest) return;
             var failure = $"無法讀取印表機的紙張設定。{error.Message}";
+            direct.IsChecked = false;
+            feedback.Classes.Set("error", true);
+            feedback.Text = failure;
             SetChoices(media, [], failure);
             SetChoices(tray, [], failure);
             SetPaperChoices([], failure);

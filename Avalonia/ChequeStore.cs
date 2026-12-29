@@ -180,8 +180,9 @@ internal sealed class ChequeStore
     public List<Cheque> Search(string filter)
     {
         using var connection = Open();
-        using var command = SearchCommand(connection, filter);
-        command.CommandText = $"SELECT {LegacyColumns},template_id,extra_json FROM cheques {SearchFilter} ORDER BY id DESC";
+        using var command = connection.CreateCommand();
+        var where = SearchFilter(command, filter);
+        command.CommandText = $"SELECT {LegacyColumns},template_id,extra_json FROM cheques {where} ORDER BY id DESC";
         return ReadMatches(command);
     }
 
@@ -189,13 +190,14 @@ internal sealed class ChequeStore
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction(deferred: true);
-        using var command = SearchCommand(connection, filter);
+        using var command = connection.CreateCommand();
+        var where = SearchFilter(command, filter);
         command.Transaction = transaction;
-        command.CommandText = $"SELECT count(*) FROM cheques {SearchFilter}";
+        command.CommandText = $"SELECT count(*) FROM cheques {where}";
         var count = checked((int)(long)command.ExecuteScalar()!);
         page = Math.Clamp(page, 0, Math.Max(0, count - 1) / pageSize);
         command.CommandText = $"""
-            SELECT {LegacyColumns},template_id,extra_json FROM cheques {SearchFilter}
+            SELECT {LegacyColumns},template_id,extra_json FROM cheques {where}
             ORDER BY id DESC LIMIT $limit OFFSET $offset
             """;
         command.Parameters.AddWithValue("$limit", pageSize);
@@ -205,19 +207,18 @@ internal sealed class ChequeStore
         return (records, count, page);
     }
 
-    private const string SearchFilter = """
-        WHERE $filter='' OR instr(payee,$filter)>0 OR instr(stub_payee,$filter)>0
-            OR instr(memo,$filter)>0 OR instr(cheque_date,$filter)>0 OR instr(stub_date,$filter)>0
-            OR instr(coalesce(nullif(template_id,''),$default),$filter)>0
-            OR instr(extra_json,$filter)>0
-        """;
-
-    private static SqliteCommand SearchCommand(SqliteConnection connection, string filter)
+    private static string SearchFilter(SqliteCommand command, string filter)
     {
-        var command = connection.CreateCommand();
-        command.Parameters.AddWithValue("$filter", filter.Trim());
+        filter = filter.Trim();
+        if (filter.Length == 0) return "";
+        command.Parameters.AddWithValue("$filter", filter);
         command.Parameters.AddWithValue("$default", DefaultTemplate);
-        return command;
+        return """
+            WHERE instr(payee,$filter)>0 OR instr(stub_payee,$filter)>0
+                OR instr(memo,$filter)>0 OR instr(cheque_date,$filter)>0 OR instr(stub_date,$filter)>0
+                OR instr(coalesce(nullif(template_id,''),$default),$filter)>0
+                OR instr(extra_json,$filter)>0
+            """;
     }
 
     private static List<Cheque> ReadMatches(SqliteCommand command)

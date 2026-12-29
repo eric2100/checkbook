@@ -155,15 +155,20 @@ internal sealed partial class WorkbenchWindow : Window
         try { archivedDefault = ArchivePreviousDefaultTemplate(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { archiveError = ex; }
         ListTemplates();
+        RefreshHistory();
         try { await SelectStartupTemplate(); }
+        catch (TimeoutException error)
+        {
+            ShowEntry(new Cheque(), "", [], available: false);
+            Status(error.Message, true);
+            return;
+        }
         catch (Exception ex) when (File.Exists(Coop) && !File.Exists(ArchivedCoop))
         {
             ShowEntry(new Cheque(), "", await ReportClient.Inputs(""));
-            RefreshHistory();
             Status("打不開合作金庫的自訂版型，已暫時改用內建版型。", true, ex.Message);
             return;
         }
-        RefreshHistory();
         if (archiveError is not null)
             Status("無法備份舊版型，已保留目前的合作金庫版型。", true, archiveError.Message);
         else
@@ -671,7 +676,7 @@ internal sealed partial class WorkbenchWindow : Window
             if (preview.SelectedPrinter is { } printer) selectedPrinter = printer;
             Status(preview.HasSubmittedPrint ? "已送到列印佇列。" : "");
         }
-        finally { temporary.Delete(recursive: true); }
+        finally { ReportClient.Cleanup(temporary); }
     }
 
     private static Bitmap? PreviewGuide(string layout, Bitmap printing, PreviewPage page)
@@ -746,7 +751,7 @@ internal sealed partial class WorkbenchWindow : Window
             ShowEntry(new Cheque { TemplateId = name }, destination, definitions);
             Status($"已複製版型「{name}」。");
         }
-        finally { temporary.Delete(recursive: true); }
+        finally { ReportClient.Cleanup(temporary); }
     }
 
     private string NewLayoutPath(string name)
@@ -909,9 +914,6 @@ internal sealed partial class WorkbenchWindow : Window
         return link;
     }
 
-    private static void OpenWebsite(string address) =>
-        Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
-
     private static string ReleaseUrl(AppUpdate.Release release) => $"{App.RepositoryUrl}/releases/tag/{release.Tag}";
 
     internal Task<bool> ConfirmUpdate(AppUpdate.Release release)
@@ -937,12 +939,8 @@ internal sealed partial class WorkbenchWindow : Window
             Classes = { "paper", "rule" }, Padding = new Thickness(12),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = notes
         });
-        if (release.CanInstall) details.Children.Add(DialogLink("GitHub 發布頁面", ReleaseUrl(release)));
-        return release.CanInstall
-            ? Ask("有新版本", release.Distribution == AppUpdate.Distribution.UbuntuDeb
-                ? $"要下載並安裝 {release.Tag} 嗎？安裝時請依 Ubuntu 的提示授權。"
-                : $"要下載並安裝 {release.Tag} 嗎？", "下載並安裝", "稍後", details: details)
-            : Ask("有新版本", $"{release.Tag} 已提供 Ubuntu 版。", "開啟下載頁面", "稍後", details: details);
+        details.Children.Add(DialogLink("GitHub 發布頁面", ReleaseUrl(release)));
+        return Ask("有新版本", $"要下載並安裝 {release.Tag} 嗎？", "下載並安裝", "稍後", details: details);
     }
 
     private async Task CheckUpdate(bool manual)
@@ -973,31 +971,9 @@ internal sealed partial class WorkbenchWindow : Window
             return;
         }
         if (!await ConfirmUpdate(release)) return;
-        if (!release.CanInstall)
-        {
-            OpenWebsite(ReleaseUrl(release));
-            Status("已開啟 GitHub 下載頁面。");
-            return;
-        }
         if (!await CanDiscard()) return;
         Status("正在下載更新…");
-        try
-        {
-            if (!await AppUpdate.Install(release, ShowDownloadProgress, message => Status(message)))
-            {
-                Status("已取消安裝更新。");
-                return;
-            }
-            if (release.Distribution == AppUpdate.Distribution.UbuntuDeb)
-            {
-                try { AppUpdate.RestartDebian(); }
-                catch (Exception error)
-                {
-                    await Ask("更新已安裝", $"{release.Tag} 已安裝。請從應用程式選單重新開啟「{App.DisplayName}」。", "關閉程式");
-                    Trace.TraceWarning(error.ToString());
-                }
-            }
-        }
+        try { await AppUpdate.Install(release, ShowDownloadProgress); }
         finally { downloadProgress.IsVisible = false; }
         closing = true;
         Close();

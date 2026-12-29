@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading;
@@ -27,10 +28,87 @@ internal static class ReportClient
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
+    private static readonly SemaphoreSlim InputLock = new(1, 1);
+    private static ReportField[]? builtIn;
+    private static (string Path, string Digest, ReportField[] Fields)? lastTemplate;
+
     public static async Task<ReportField[]> Inputs(string layout)
     {
-        var result = await Run("inputs", layout);
-        return result.GetProperty("fields").Deserialize<ReportField[]>(Json)!;
+        await InputLock.WaitAsync();
+        try
+        {
+            if (layout.Length == 0)
+            {
+                builtIn ??= await ReadInputs(layout);
+                return (ReportField[])builtIn.Clone();
+            }
+
+            // Keep the file stable while the bridge reads it. A replacement can retain the old timestamp.
+            var path = Path.GetFullPath(layout);
+            using var file = File.OpenRead(path);
+            var digest = Convert.ToHexString(await SHA256.HashDataAsync(file));
+            if (lastTemplate is not { } cached || cached.Path != path || cached.Digest != digest)
+                lastTemplate = (path, digest, await ReadInputs(path));
+            return (ReportField[])lastTemplate.Value.Fields.Clone();
+        }
+        catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new InvalidOperationException("找不到這個銀行版型。請重新匯入。", error);
+        }
+        finally { InputLock.Release(); }
+    }
+
+    private static async Task<ReportField[]> ReadInputs(string layout)
+    {
+        var result = await Run("inputs", layout, timeout: TimeSpan.FromSeconds(30));
+        return result.GetProperty("fields").Deserialize<ReportField[]>(Json)
+            ?? throw new InvalidOperationException("無法讀取版型欄位。");
+    }
+
+    private static readonly SemaphoreSlim BridgeLock = new(1, 1);
+    private static FileStream? bridgeFile;
+
+    private static async Task<string> GetBridge()
+    {
+        await BridgeLock.WaitAsync();
+        try
+        {
+            if (bridgeFile is not null) return bridgeFile.Name;
+
+            var folder = Directory.CreateTempSubdirectory("ChequeBridge-");
+            var path = Path.Combine(folder.FullName, "ReportBridge.exe");
+            try
+            {
+                using var binary = typeof(ReportClient).Assembly.GetManifestResourceStream("ReportBridge.exe")
+                    ?? throw new InvalidOperationException("找不到報表元件，請使用 Build.ps1 建置。");
+                await using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    await binary.CopyToAsync(target);
+                // Prevent replacement while the application is using this copy.
+                bridgeFile = File.OpenRead(path);
+                AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+                {
+                    bridgeFile.Dispose();
+                    Cleanup(folder);
+                };
+                return path;
+            }
+            catch
+            {
+                Cleanup(folder);
+                throw;
+            }
+        }
+        finally { BridgeLock.Release(); }
+    }
+
+    internal static void Cleanup(DirectoryInfo folder)
+    {
+        try { folder.Delete(recursive: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A temporary file held by the driver must not turn a successful print into a failure.
+            Trace.TraceWarning("Temporary folder cleanup failed: {0}", error.Message);
+        }
     }
 
     public static async Task<JsonElement> Run(string operation, string layout, Cheque? cheque = null,
@@ -41,18 +119,7 @@ internal static class ReportClient
         var folder = Directory.CreateTempSubdirectory("ChequeReport-");
         try
         {
-            var bridge = Path.Combine(AppContext.BaseDirectory, "ReportBridge");
-            if (OperatingSystem.IsWindows())
-            {
-                bridge = Path.Combine(folder.FullName, "ReportBridge.exe");
-                await using var binary = typeof(ReportClient).Assembly.GetManifestResourceStream("ReportBridge.exe")
-                    ?? throw new InvalidOperationException("找不到報表元件，請使用 Build.ps1 建置。");
-                await using var executable = File.Create(bridge);
-                await binary.CopyToAsync(executable);
-            }
-            else if (!File.Exists(bridge))
-                throw new InvalidOperationException("找不到報表元件。請完整解壓縮 Ubuntu 版，或使用 build-ubuntu.sh 建置。");
-
+            var bridge = await GetBridge();
             var request = Path.Combine(folder.FullName, "request.json");
             var response = Path.Combine(folder.FullName, "response.json");
             await File.WriteAllTextAsync(request, JsonSerializer.Serialize(new
@@ -73,7 +140,8 @@ internal static class ReportClient
                 try { process.Kill(); }
                 catch (InvalidOperationException) when (process.HasExited) { }
                 await process.WaitForExitAsync();
-                throw new TimeoutException("讀取印表機逾時。");
+                throw new TimeoutException(operation is "printers" or "printer-options"
+                    ? "讀取印表機逾時。" : "讀取報表逾時，請重新開啟版型或預覽。");
             }
             if (process.ExitCode != 0 || !File.Exists(response))
                 throw new InvalidOperationException($"報表元件執行失敗（{process.ExitCode}）。");
@@ -83,12 +151,12 @@ internal static class ReportClient
                 throw new InvalidOperationException(error.GetString());
             return result.RootElement.Clone();
         }
-        finally { folder.Delete(recursive: true); }
+        finally { Cleanup(folder); }
     }
 
     public static async Task<PreviewPage> PreparePreview(string layout, Cheque entry, string imageFile)
     {
-        var reply = await Run("prepare-preview", layout, entry, imageFile);
+        var reply = await Run("prepare-preview", layout, entry, imageFile, timeout: TimeSpan.FromSeconds(30));
         return reply.Deserialize<PreviewPage>(Json) ?? throw new InvalidOperationException("無法讀取預覽。");
     }
 
